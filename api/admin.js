@@ -6,6 +6,7 @@ import {
   seedLabsFromJson,
   updateLab,
 } from '../lib/labs.js';
+import { deleteFile, getFile, listFiles, saveFile } from '../lib/files.js';
 
 function sendJson(res, status, body) {
   res.statusCode = status;
@@ -19,7 +20,16 @@ function sendJson(res, status, body) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 6_000_000) {
+        reject(new Error('ไฟล์ใหญ่เกินไป (จำกัดประมาณ 2.5 MB)'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
@@ -80,6 +90,27 @@ export default async function handler(req, res) {
         const out = await seedLabsFromJson({ replace: body.replace !== false });
         const list = await listLabsAdmin();
         return sendJson(res, 200, { ok: true, ...out, count: list.count });
+      }
+
+      if (body?.action === 'files') {
+        const files = await listFiles();
+        return sendJson(res, 200, { ok: true, files });
+      }
+
+      if (body?.action === 'file-get') {
+        const file = await getFile(body.id);
+        if (!file) return sendJson(res, 404, { error: 'ไม่พบไฟล์' });
+        return sendJson(res, 200, { ok: true, file });
+      }
+
+      if (body?.action === 'file-save') {
+        const file = await saveFile(body);
+        return sendJson(res, 200, { ok: true, file });
+      }
+
+      if (body?.action === 'file-delete') {
+        const out = await deleteFile(body.id);
+        return sendJson(res, 200, { ok: true, ...out });
       }
 
       if (body?.action === 'create' || body?.item) {

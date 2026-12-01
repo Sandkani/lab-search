@@ -1,4 +1,5 @@
 node_modules/
+data/admin-files.json
 .env
 .env.local
 .env.*.local
