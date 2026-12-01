@@ -3,6 +3,7 @@ import {
   deleteLab,
   hasDatabase,
   listLabsAdmin,
+  importLabs,
   seedLabsFromJson,
   updateLab,
 } from '../lib/labs.js';
@@ -106,6 +107,12 @@ export default async function handler(req, res) {
       if (body?.action === 'file-save') {
         const file = await saveFile(body);
         return sendJson(res, 200, { ok: true, file });
+      }
+
+      if (body?.action === 'import') {
+        const out = await importLabs(body.items);
+        const list = await listLabsAdmin();
+        return sendJson(res, 200, { ok: true, ...out, count: list.count });
       }
 
       if (body?.action === 'file-delete') {

@@ -256,7 +256,7 @@ td .muted{color:var(--muted);font-size:12px;margin-top:2px}
 .sheet-tab.on{background:linear-gradient(180deg,#fff,#dff5f1);box-shadow:0 1px 0 #fff inset, 0 -3px 0 #0e756c inset, 0 3px 0 #cfe4df}
 .sheet-grid-wrap{overflow:auto;max-height:360px;border-radius:16px;background:#fff;box-shadow:inset 0 2px 6px rgba(7,53,50,.06)}
 .sheet-grid{width:100%;border-collapse:collapse;font-size:13px}
-.sheet-grid th,.sheet-grid td{border:1px solid #e3f1ee;padding:0}
+.sheet-grid th,.sheet-grid td{border:1px solid #e3f1ee;padding:7px 8px;white-space:nowrap}
 .sheet-grid th{background:#f4faf8;color:var(--muted);font-size:11px;padding:6px;position:sticky;top:0}
 .sheet-grid input{width:140px;border:0;border-radius:0;background:#fff;padding:7px 8px;box-shadow:none}
 .sheet-grid input:focus{box-shadow:inset 0 0 0 2px #8fd4cb}
@@ -369,9 +369,9 @@ code{font-size:.92em;background:#e7f4f1;padding:1px 6px;border-radius:6px}
         <div class="stat-ico" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8 13h8M8 17h5"/></svg>
         </div>
-        <div><b id="statFiles">0</b><span>ไฟล์เอกสาร</span></div>
+        <div><b id="statFiles">0</b><span>ไฟล์ข้อมูล</span></div>
         <button class="btn sm" id="pickFileBtn" type="button">+ ไฟล์</button>
-        <input id="fileInput" type="file" hidden multiple accept=".xlsx,.xls,.csv,.pdf,.doc,.docx,.png,.jpg,.jpeg,.txt">
+        <input id="fileInput" type="file" hidden multiple accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv">
       </div>
     </div>
 
@@ -388,20 +388,16 @@ code{font-size:.92em;background:#e7f4f1;padding:1px 6px;border-radius:6px}
     <section class="slab files-panel">
       <div class="files-head">
         <div>
-          <h2>ไฟล์เอกสาร</h2>
-          <p class="sub">อัปโหลด Excel แล้วแก้แท็บของชีตได้จากตรงนี้</p>
+          <h2>ไฟล์ข้อมูล</h2>
+          <p class="sub">อัปโหลดไฟล์ Excel ที่มีรายการตรวจอยู่แล้ว แล้วเลือกแท็บเพื่อนำเข้าตาราง</p>
         </div>
-        <button class="btn" id="newXlsxBtn" type="button">+ สร้าง Excel</button>
       </div>
       <div class="file-list" id="fileList"></div>
       <div id="sheetEditor" class="hidden">
         <div class="sheet-tabs" id="sheetTabs"></div>
         <div class="row">
-          <button class="btn ghost sm" id="addTabBtn" type="button">+ แท็บ</button>
-          <button class="btn ghost sm" id="renameTabBtn" type="button">แก้ชื่อแท็บ</button>
-          <button class="btn danger sm" id="delTabBtn" type="button">ลบแท็บ</button>
-          <button class="btn sm" id="saveFileBtn" type="button">บันทึกไฟล์</button>
-          <button class="btn ghost sm" id="downloadFileBtn" type="button">ดาวน์โหลด</button>
+          <button class="btn sm" id="importSheetBtn" type="button">เพิ่มข้อมูลจากแท็บนี้</button>
+          <button class="btn ghost sm" id="downloadFileBtn" type="button">ดาวน์โหลดไฟล์เดิม</button>
           <button class="btn danger sm" id="deleteFileBtn" type="button">ลบไฟล์</button>
         </div>
         <p class="sheet-note" id="sheetNote"></p>
@@ -664,13 +660,20 @@ window.removeItem = async function (id) {
   }
 };
 
-const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_FILE = 2_500_000;
+const IMPORT_FIELDS = [
+  { key: 'test_name', names: ['รายการตรวจ', 'ชื่อรายการ', 'test name', 'test', 'name'] },
+  { key: 'specimen_type', names: ['ประเภทสิ่งส่งตรวจ', 'สิ่งส่งตรวจ', 'ประเภท', 'specimen'] },
+  { key: 'container', names: ['ภาชนะเก็บสิ่งส่งตรวจ', 'ภาชนะ', 'หลอด', 'container'] },
+  { key: 'price', names: ['ราคา', 'price'] },
+  { key: 'tat', names: ['ระยะเวลารอคอยผล', 'ระยะเวลา', 'รอผล', 'tat'] },
+  { key: 'description', names: ['คำอธิบายเพิ่มเติม', 'คำอธิบาย', 'หมายเหตุ', 'description'] },
+  { key: 'category', names: ['หมวดหมู่', 'หมวด', 'ใบ lab', 'category'] },
+];
 let storedFiles = [];
 let workbook = null;
 let activeSheet = 0;
 let openFile = null;
-let sheetEditable = true;
 
 function isSheetFile(name) {
   return /\.(xlsx|xls|csv)$/i.test(name || '');
@@ -682,38 +685,43 @@ function xlsxReady() {
   return false;
 }
 
-function cleanSheetName(name, fallback = 'แผ่น') {
-  const cleaned = String(name || '').replace(/[:\\/?*[\]]/g, ' ').trim().slice(0, 31);
-  return cleaned || fallback;
+function sheetRows(index = activeSheet) {
+  const name = workbook?.SheetNames[index];
+  if (!name) return [];
+  return XLSX.utils.sheet_to_json(workbook.Sheets[name] || {}, { header: 1, defval: '', raw: false });
 }
 
-function uniqueSheetName(base) {
-  let name = cleanSheetName(base);
-  if (!workbook.SheetNames.includes(name)) return name;
-  let n = 2;
-  while (workbook.SheetNames.includes(`${name.slice(0, 27)} ${n}`)) n += 1;
-  return `${name.slice(0, 27)} ${n}`;
+function looksLikeHeader(cell) {
+  const text = String(cell || '').trim().toLowerCase();
+  return IMPORT_FIELDS.some((field) => field.names.some((name) => text.includes(name)));
 }
 
-function sheetBounds(ws) {
-  if (!ws || !ws['!ref'] || !window.XLSX) return { rows: 0, cols: 0 };
-  const range = XLSX.utils.decode_range(ws['!ref']);
-  return { rows: range.e.r - range.s.r + 1, cols: range.e.c - range.s.c + 1 };
-}
-
-function readGrid() {
-  return [...$('sheetGrid').querySelectorAll('tbody tr')].map((tr) => (
-    [...tr.querySelectorAll('input')].map((input) => input.value)
-  ));
-}
-
-function flushGrid() {
-  if (!workbook || !sheetEditable) return;
-  const name = workbook.SheetNames[activeSheet];
-  if (!name) return;
-  const aoa = readGrid();
-  const kept = aoa.filter((row) => row.some((cell) => String(cell).trim() !== ''));
-  workbook.Sheets[name] = XLSX.utils.aoa_to_sheet(kept.length ? kept : [['']]);
+function rowsToItems(aoa, sheetName) {
+  if (!aoa.length) return [];
+  const hasHeader = aoa[0].filter(looksLikeHeader).length > 0;
+  const header = hasHeader ? aoa[0].map((cell) => String(cell || '').trim().toLowerCase()) : null;
+  return (hasHeader ? aoa.slice(1) : aoa).map((row) => {
+    const item = {
+      test_name: '',
+      specimen_type: '',
+      container: '',
+      price: '',
+      tat: '',
+      description: '',
+      category: '',
+    };
+    if (header) {
+      header.forEach((label, index) => {
+        const field = IMPORT_FIELDS.find((entry) => entry.names.some((name) => label.includes(name)));
+        if (field) item[field.key] = String(row[index] ?? '').trim();
+      });
+    } else {
+      ['test_name', 'specimen_type', 'container', 'price', 'tat', 'description', 'category']
+        .forEach((key, index) => { item[key] = String(row[index] ?? '').trim(); });
+    }
+    if (!item.category && sheetName) item.category = sheetName;
+    return item;
+  }).filter((item) => item.test_name);
 }
 
 function renderFiles() {
@@ -723,7 +731,7 @@ function renderFiles() {
       ${esc(file.filename)}
       <small>${Math.max(1, Math.round((file.size || 0) / 1024))} KB</small>
     </button>
-  `).join('') || '<span class="sub">ยังไม่มีไฟล์ — กด + ไฟล์ หรือลาก Excel มาวาง</span>';
+  `).join('') || '<span class="sub">ยังไม่มีไฟล์ — กด + ไฟล์ แล้วเลือก Excel ที่มีข้อมูลอยู่แล้ว</span>';
 }
 
 function renderSheet() {
@@ -732,31 +740,22 @@ function renderSheet() {
     return;
   }
   $('sheetEditor').classList.remove('hidden');
-  const name = workbook.SheetNames[activeSheet];
-  const ws = workbook.Sheets[name];
-  const bounds = sheetBounds(ws);
-  sheetEditable = bounds.rows <= 200 && bounds.cols <= 20;
-  $('sheetNote').textContent = sheetEditable
-    ? `แท็บ ${activeSheet + 1}/${workbook.SheetNames.length} · แก้ช่องในตารางแล้วกดบันทึกไฟล์`
-    : 'ไฟล์นี้ใหญ่เกินกว่าจะแก้ช่องในหน้านี้ได้ แต่ยังแก้ชื่อ เพิ่ม และลบแท็บได้';
-
+  const rows = sheetRows();
+  const items = rowsToItems(rows, workbook.SheetNames[activeSheet]);
+  $('sheetNote').textContent = `แท็บ “${workbook.SheetNames[activeSheet]}” มีข้อมูลพร้อมนำเข้า ${items.length} รายการ`;
   $('sheetTabs').innerHTML = workbook.SheetNames.map((sheetName, index) => `
     <button class="sheet-tab ${index === activeSheet ? 'on' : ''}" type="button" data-sheet="${index}">${esc(sheetName)}</button>
   `).join('');
 
-  const rows = XLSX.utils.sheet_to_json(ws || {}, { header: 1, defval: '', raw: false });
-  const colCount = Math.max(1, ...rows.map((row) => row.length), sheetEditable ? 4 : 1);
-  const showRows = sheetEditable ? Math.max(rows.length, 6) : Math.min(Math.max(rows.length, 1), 12);
-  const showCols = sheetEditable ? colCount : Math.min(colCount, 8);
-  const letters = [...Array(showCols)].map((_, index) => XLSX.utils.encode_col(index));
-  const body = [...Array(showRows)].map((_, rowIndex) => {
-    const cells = [...Array(showCols)].map((__, colIndex) => {
-      const value = esc((rows[rowIndex] && rows[rowIndex][colIndex]) || '');
-      return `<td><input value="${value}" ${sheetEditable ? '' : 'readonly'}></td>`;
-    }).join('');
-    return `<tr><th>${rowIndex + 1}</th>${cells}</tr>`;
-  }).join('');
-  $('sheetGrid').innerHTML = `<thead><tr><th></th>${letters.map((letter) => `<th>${letter}</th>`).join('')}</tr></thead><tbody>${body}</tbody>`;
+  const preview = rows.slice(0, 8);
+  const colCount = Math.min(7, Math.max(1, ...preview.map((row) => row.length)));
+  const body = preview.map((row, rowIndex) => `
+    <tr>
+      <th>${rowIndex + 1}</th>
+      ${[...Array(colCount)].map((_, colIndex) => `<td>${esc(row[colIndex] || '')}</td>`).join('')}
+    </tr>
+  `).join('') || '<tr class="empty"><td colspan="2">แท็บนี้ไม่มีข้อมูล</td></tr>';
+  $('sheetGrid').innerHTML = `<tbody>${body}</tbody>`;
 }
 
 async function refreshFiles() {
@@ -780,27 +779,13 @@ async function openStoredFile(id) {
   if (!xlsxReady()) return;
   workbook = XLSX.read(file.content, { type: 'base64' });
   if (!workbook.SheetNames.length) {
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['']]), 'แผ่น1');
+    workbook = null;
+    renderSheet();
+    flash(false, 'ไฟล์นี้ไม่มีแท็บข้อมูล');
+    return;
   }
   activeSheet = 0;
   renderSheet();
-}
-
-async function persistWorkbook() {
-  if (!workbook || !openFile) return;
-  flushGrid();
-  const content = XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' });
-  const filename = openFile.filename.replace(/\.csv$/i, '.xlsx');
-  const saved = await api('POST', {
-    action: 'file-save',
-    id: openFile.id,
-    filename,
-    mime: XLSX_MIME,
-    content,
-  });
-  openFile = { ...openFile, ...saved.file, filename };
-  await refreshFiles();
-  renderFiles();
 }
 
 function downloadBase64(filename, content, mime) {
@@ -827,26 +812,16 @@ async function uploadBrowserFile(file) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-  await api('POST', {
+  const saved = await api('POST', {
     action: 'file-save',
     filename: file.name,
     mime: file.type || 'application/octet-stream',
     content,
   });
+  return saved.file;
 }
 
 $('pickFileBtn').onclick = () => $('fileInput').click();
-$('fileInput').onchange = async () => {
-  const files = [...$('fileInput').files];
-  $('fileInput').value = '';
-  try {
-    for (const file of files) await uploadBrowserFile(file);
-    await refreshFiles();
-    flash(true, files.length > 1 ? `เพิ่ม ${files.length} ไฟล์แล้ว` : 'เพิ่มไฟล์แล้ว');
-  } catch (err) {
-    flash(false, err.message);
-  }
-};
 
 const fileDrop = $('fileDrop');
 ['dragenter', 'dragover'].forEach((type) => {
@@ -861,35 +836,37 @@ const fileDrop = $('fileDrop');
     fileDrop.classList.remove('drag');
   });
 });
-fileDrop.addEventListener('drop', async (event) => {
-  const files = [...(event.dataTransfer?.files || [])];
-  try {
-    for (const file of files) await uploadBrowserFile(file);
-    await refreshFiles();
-    flash(true, 'เพิ่มไฟล์แล้ว');
-  } catch (err) {
-    flash(false, err.message);
-  }
-});
 
-$('newXlsxBtn').onclick = async () => {
-  if (!xlsxReady()) return;
-  const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['รายการ']]), 'แผ่น1');
+async function uploadBrowserFiles(files) {
+  const saved = [];
+  for (const file of files) {
+    if (!isSheetFile(file.name)) throw new Error('รองรับไฟล์ข้อมูล .xlsx, .xls หรือ .csv');
+    const meta = await uploadBrowserFile(file);
+    saved.push(meta);
+  }
+  await refreshFiles();
+  if (saved.length === 1) await openStoredFile(saved[0].id);
+  flash(true, saved.length > 1 ? `เพิ่ม ${saved.length} ไฟล์แล้ว` : 'เพิ่มไฟล์ข้อมูลแล้ว');
+}
+
+$('fileInput').onchange = async () => {
+  const files = [...$('fileInput').files];
+  $('fileInput').value = '';
   try {
-    const saved = await api('POST', {
-      action: 'file-save',
-      filename: 'เอกสารใหม่.xlsx',
-      mime: XLSX_MIME,
-      content: XLSX.write(book, { bookType: 'xlsx', type: 'base64' }),
-    });
-    await refreshFiles();
-    await openStoredFile(saved.file.id);
-    flash(true, 'สร้างไฟล์ Excel แล้ว');
+    await uploadBrowserFiles(files);
   } catch (err) {
     flash(false, err.message);
   }
 };
+
+fileDrop.addEventListener('drop', async (event) => {
+  const files = [...(event.dataTransfer?.files || [])];
+  try {
+    await uploadBrowserFiles(files);
+  } catch (err) {
+    flash(false, err.message);
+  }
+});
 
 $('fileList').onclick = (event) => {
   const button = event.target.closest('[data-file]');
@@ -900,64 +877,36 @@ $('fileList').onclick = (event) => {
 $('sheetTabs').onclick = (event) => {
   const button = event.target.closest('[data-sheet]');
   if (!button) return;
-  flushGrid();
   activeSheet = Number(button.dataset.sheet);
   renderSheet();
 };
 
-$('addTabBtn').onclick = () => {
+$('importSheetBtn').onclick = async () => {
   if (!workbook) return;
-  flushGrid();
-  const name = uniqueSheetName('แท็บใหม่');
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['']]), name);
-  activeSheet = workbook.SheetNames.length - 1;
-  renderSheet();
-};
-
-$('renameTabBtn').onclick = () => {
-  if (!workbook) return;
-  const current = workbook.SheetNames[activeSheet];
-  const next = cleanSheetName(prompt('ชื่อแท็บใหม่', current) || '', '');
-  if (!next || next === current) return;
-  if (workbook.SheetNames.includes(next)) {
-    flash(false, 'มีแท็บชื่อนี้อยู่แล้ว');
+  const sheetName = workbook.SheetNames[activeSheet];
+  const parsed = rowsToItems(sheetRows(), sheetName);
+  const existing = new Set(items.map((item) => item.test_name.trim().toLowerCase()));
+  const fresh = parsed.filter((item) => !existing.has(item.test_name.toLowerCase()));
+  const skipped = parsed.length - fresh.length;
+  if (!fresh.length) {
+    flash(false, skipped ? 'รายการในแท็บนี้มีอยู่ในตารางแล้ว' : 'ไม่พบรายการตรวจในแท็บนี้');
     return;
   }
-  flushGrid();
-  workbook.SheetNames[activeSheet] = next;
-  workbook.Sheets[next] = workbook.Sheets[current];
-  delete workbook.Sheets[current];
-  renderSheet();
-};
-
-$('delTabBtn').onclick = () => {
-  if (!workbook) return;
-  if (workbook.SheetNames.length < 2) {
-    flash(false, 'ต้องเหลืออย่างน้อย 1 แท็บ');
-    return;
-  }
-  const name = workbook.SheetNames[activeSheet];
-  if (!confirm(`ลบแท็บ “${name}” ใช่ไหม?`)) return;
-  workbook.SheetNames.splice(activeSheet, 1);
-  delete workbook.Sheets[name];
-  activeSheet = Math.max(0, activeSheet - 1);
-  renderSheet();
-};
-
-$('saveFileBtn').onclick = async () => {
+  if (!confirm(`เพิ่ม ${fresh.length} รายการจากแท็บ “${sheetName}” เข้าตารางใช่ไหม?`)) return;
   try {
-    await persistWorkbook();
-    flash(true, 'บันทึกไฟล์แล้ว');
+    await api('POST', { action: 'import', items: fresh });
+    await refresh();
+    flash(true, skipped
+      ? `เพิ่ม ${fresh.length} รายการแล้ว ข้าม ${skipped} รายการที่ซ้ำ`
+      : `เพิ่ม ${fresh.length} รายการจากแท็บ “${sheetName}” แล้ว`);
   } catch (err) {
     flash(false, err.message);
   }
 };
 
 $('downloadFileBtn').onclick = () => {
-  if (!workbook || !openFile) return;
-  flushGrid();
-  const filename = openFile.filename.replace(/\.csv$/i, '.xlsx');
-  downloadBase64(filename, XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' }), XLSX_MIME);
+  if (!openFile?.content) return;
+  downloadBase64(openFile.filename, openFile.content, openFile.mime);
 };
 
 $('deleteFileBtn').onclick = async () => {
